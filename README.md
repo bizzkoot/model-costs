@@ -66,6 +66,13 @@ pi -e git:github.com/bizzkoot/model-costs
 still goes through pi's normal `setModel` path, so API keys are resolved the
 same way.
 
+> **Good to know about `ctrl+s` (default model):** When you set a default
+> model in `/model-cost`, it saves right away and will be used in `/model-cost`
+> and any new `pi` session. The built-in `/model` picker, however, only reads
+> the saved default when `pi` starts (or after `/reload`), so it will still
+> show the old `· default` label until then. Setting the default in `/model`
+> shows up in `/model-cost` right away.
+
 ## License
 
 MIT
