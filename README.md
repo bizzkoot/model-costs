@@ -11,13 +11,22 @@ the real cost of each model before you switch.
   - context window and max output tokens
   - cache read/write rates and pricing tiers
   - reasoning support and modality (text / text+image)
-  - **`ctrl+s` cost sorting** — cycle through default, input ↑↓, output ↑↓
+  - **`ctrl+s` set default model** — select the highlighted model and persist it
+    as the global default in `~/.pi/agent/settings.json` (matching `/model`);
+    the active default is marked with `· default`
+  - **`ctrl+o` cost sorting** — cycle through default, input ↑↓, output ↑↓
     and total (input + output) ↑↓; the active mode is shown in the footer
+    and persisted globally across sessions
   - same flow as `/model`: arrows to navigate, type to fuzzy-filter, `Tab`
     toggles all/scoped (when scoped models are configured), `Enter` selects,
     `Esc` cancels
 - **Footer status** — pricing of the currently active model in the footer
   (disable it by setting `SHOW_STATUS = false` in the source).
+
+> **Shortcut change note (after `v1.1.1`):** Cost-sort cycling moved from
+> `ctrl+s` to `ctrl+o` so `ctrl+s` matches `/model` (`app.models.save` — save
+> selected model as default) instead of binding the same shortcut to different
+> actions across `/model` and `/model-cost`.
 
 In default order the current model is marked with a ✓ and sorted to the top;
 cost sorts rank models purely by price (ties broken by provider/id).
@@ -26,15 +35,20 @@ cost sorts rank models purely by price (ties broken by provider/id).
 
 ## Install
 
-```bash
-# from npm (recommended)
-pi install npm:pi-model-costs
+> Fork of
+> [MaurizioFaeddaDev/model-costs](https://github.com/MaurizioFaeddaDev/model-costs)
+> — adds global sort persistence, `n/a` unknown-pricing handling, `ctrl+s`
+> default-model selection, and `ctrl+o` cost sorting.
 
-# from the gallery or a git repo
-pi install git:github.com/MaurizioFaeddaDev/model-costs
+```bash
+# from this fork
+pi install git:github.com/bizzkoot/model-costs
+
+# update this fork later
+pi update git:github.com/bizzkoot/model-costs
 
 # or, to try without installing:
-pi -e npm:pi-model-costs
+pi -e git:github.com/bizzkoot/model-costs
 ```
 
 > Only interactive (`tui`) mode supports the custom picker. In print/RPC mode

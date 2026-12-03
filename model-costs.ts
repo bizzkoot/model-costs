@@ -6,10 +6,11 @@
  *   /model-cost [query]  — model picker with $/1M-token pricing, context
  *                          window, cache rates, tiers and reasoning support.
  *                          Same flow as /model: arrows to navigate, type to
- *                          fuzzy-filter, Tab toggles all/scoped (when scoped
- *                          models are configured), Enter selects, Esc
- *                          cancels. ctrl+s cycles cost sorting (input /
- *                          output / total, ascending or descending).
+ *                          Tab toggles all/scoped (when scoped models are
+ *                          configured), Enter selects, ctrl+s saves as default
+ *                          (matching /model), ctrl+o cycles cost sorting
+ *                          (input / output / total, ascending or descending),
+ *                          Esc cancels.
  *
  *   Footer status        — pricing of the currently active model
  *                          (set SHOW_STATUS = false below to disable).
@@ -77,13 +78,55 @@ interface ModelItem {
 interface Picked {
 	model: Model<Api>;
 	thinkingLevel?: ThinkingLevel;
+	saveAsDefault?: boolean;
+}
+
+interface DefaultModelRef {
+	provider: string;
+	id: string;
 }
 
 type SortMode = "default" | "input-asc" | "input-desc" | "output-asc" | "output-desc" | "total-asc" | "total-desc";
 
 const SORT_ORDER: SortMode[] = ["default", "input-asc", "input-desc", "output-asc", "output-desc", "total-asc", "total-desc"];
 
-const SORT_STATE_FILE = join(homedir(), ".pi", "agent", "model-costs.json");
+const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+const SORT_STATE_FILE = join(AGENT_DIR, "model-costs.json");
+const SETTINGS_FILE = join(AGENT_DIR, "settings.json");
+
+function loadDefaultModel(): DefaultModelRef | undefined {
+	try {
+		const raw = readFileSync(SETTINGS_FILE, "utf8");
+		const parsed = JSON.parse(raw) as { defaultProvider?: unknown; defaultModel?: unknown } | null;
+		if (typeof parsed?.defaultProvider === "string" && parsed.defaultProvider && typeof parsed?.defaultModel === "string" && parsed.defaultModel) {
+			return { provider: parsed.defaultProvider, id: parsed.defaultModel };
+		}
+		return undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function saveDefaultModel(provider: string, id: string): boolean {
+	try {
+		mkdirSync(dirname(SETTINGS_FILE), { recursive: true });
+		let current: Record<string, unknown> = {};
+		try {
+			const parsed: unknown = JSON.parse(readFileSync(SETTINGS_FILE, "utf8"));
+			if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+				current = parsed as Record<string, unknown>;
+			}
+		} catch {
+			// missing or invalid settings file: start with fresh object
+		}
+		current.defaultProvider = provider;
+		current.defaultModel = id;
+		writeFileSync(SETTINGS_FILE, `${JSON.stringify(current, null, 2)}\n`, "utf8");
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 function loadSavedSortMode(): SortMode {
 	try {
@@ -140,6 +183,7 @@ class ModelCostPicker extends Container implements Focusable {
 	private scope: "all" | "scoped";
 	private scopeText: Text | undefined;
 	private sortMode: SortMode = loadSavedSortMode();
+	private defaultModel: DefaultModelRef | undefined = loadDefaultModel();
 	private footerText!: Text;
 
 	constructor(
@@ -220,7 +264,7 @@ class ModelCostPicker extends Container implements Focusable {
 	}
 
 	private renderFooter(): string {
-		return this.theme.fg("dim", `  ↑↓ navigate · Enter select · Esc cancel · ctrl+s sort (${sortLabel(this.sortMode)}) · prices per 1M tokens`);
+		return this.theme.fg("dim", `  ↑↓ navigate · Enter select · ctrl+s default · ctrl+o sort (${sortLabel(this.sortMode)}) · Esc cancel · prices/1M`);
 	}
 
 	private cycleSort(): void {
@@ -279,6 +323,10 @@ class ModelCostPicker extends Container implements Focusable {
 			if (!item) continue;
 			const isSelected = i === this.selectedIndex;
 			const isCurrent = sameModel(this.currentModel, item.model);
+			const isDefault =
+				!!this.defaultModel &&
+				this.defaultModel.provider === item.model.provider &&
+				this.defaultModel.id === item.model.id;
 
 			const prefix = isSelected ? theme.fg("accent", "→ ") : "  ";
 			const idText = isSelected ? theme.fg("accent", item.model.id) : item.model.id;
@@ -287,9 +335,10 @@ class ModelCostPicker extends Container implements Focusable {
 				? theme.fg("success", "free")
 				: theme.fg("warning", `$${money(item.model.cost.input)}/$${money(item.model.cost.output)}`);
 			const ctx = theme.fg("dim", ` · ${tokens(item.model.contextWindow)} ctx`);
+			const defaultBadge = isDefault ? theme.fg("muted", " · default") : "";
 			const check = isCurrent ? theme.fg("success", " ✓") : "";
 
-			this.listContainer.addChild(new Text(`${prefix}${idText}${providerBadge} ${cost}${ctx}${check}`, 0, 0));
+			this.listContainer.addChild(new Text(`${prefix}${idText}${providerBadge} ${cost}${ctx}${defaultBadge}${check}`, 0, 0));
 		}
 
 		if (startIndex > 0 || endIndex < this.filtered.length) {
@@ -346,8 +395,8 @@ class ModelCostPicker extends Container implements Focusable {
 		);
 	}
 
-	private select(item: ModelItem): void {
-		this.done({ model: item.model, thinkingLevel: item.thinkingLevel });
+	private select(item: ModelItem, saveAsDefault = false): void {
+		this.done({ model: item.model, thinkingLevel: item.thinkingLevel, saveAsDefault });
 	}
 
 	handleInput(data: string): void {
@@ -359,6 +408,10 @@ class ModelCostPicker extends Container implements Focusable {
 			if (this.scopeText) this.scopeText.setText(this.renderScopeText());
 			this.applyFilter(this.searchInput.getValue());
 		} else if (matchesKey(data, "ctrl+s")) {
+			const item = this.filtered[this.selectedIndex];
+			if (item) this.select(item, true);
+			return;
+		} else if (matchesKey(data, "ctrl+o")) {
 			this.cycleSort();
 		} else if (matchesKey(data, "up")) {
 			if (this.filtered.length === 0) return;
@@ -435,12 +488,23 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			const c = picked.model.cost;
-			ctx.ui.notify(
-				isFree(picked.model)
-					? `${picked.model.id} — free`
-					: `${picked.model.id} — $${money(c.input)} in / $${money(c.output)} out per 1M tokens`,
-				"info",
-			);
+			const costSummary = isFree(picked.model)
+				? "free"
+				: `$${money(c.input)} in / $${money(c.output)} out per 1M tokens`;
+
+			if (picked.saveAsDefault) {
+				const saved = saveDefaultModel(picked.model.provider, picked.model.id);
+				if (saved) {
+					ctx.ui.notify(`Default model: ${picked.model.provider}/${picked.model.id} — ${costSummary}`, "info");
+				} else {
+					ctx.ui.notify(
+						`Switched to ${picked.model.id} for this session, but failed to save default to ${SETTINGS_FILE}`,
+						"warning",
+					);
+				}
+			} else {
+				ctx.ui.notify(`${picked.model.id} — ${costSummary}`, "info");
+			}
 		},
 	});
 }
