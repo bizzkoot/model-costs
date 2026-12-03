@@ -21,7 +21,9 @@ the real cost of each model before you switch.
     toggles all/scoped (when scoped models are configured), `Enter` selects,
     `Esc` cancels
 - **Footer status** — pricing of the currently active model in the footer
-  (disable it by setting `SHOW_STATUS = false` in the source).
+  (on by default; disable in `settings.json` via `"modelCosts": { "showStatus": false }`
+  in `~/.pi/agent/settings.json` globally or `.pi/settings.json` per project, where
+  project settings override global).
 
 > **Shortcut change note (after `v1.1.1`):** Cost-sort cycling moved from
 > `ctrl+s` to `ctrl+o` so `ctrl+s` matches `/model` (`app.models.save` — save

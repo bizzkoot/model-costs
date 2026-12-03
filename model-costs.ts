@@ -12,8 +12,9 @@
  *                          (input / output / total, ascending or descending),
  *                          Esc cancels.
  *
- *   Footer status        — pricing of the currently active model
- *                          (set SHOW_STATUS = false below to disable).
+ *   Footer status        — pricing of the currently active model.
+ *                          Enabled by default; set `modelCosts.showStatus: false`
+ *                          in settings.json (project settings override global).
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,8 +24,6 @@ import type { Api, Model, ModelCostTier } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ScopedModel, Theme } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder } from "@earendil-works/pi-coding-agent";
 import { Container, type Focusable, fuzzyFilter, Input, matchesKey, Spacer, Text } from "@earendil-works/pi-tui";
-
-const SHOW_STATUS = true;
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
@@ -94,31 +93,37 @@ const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "age
 const SORT_STATE_FILE = join(AGENT_DIR, "model-costs.json");
 const SETTINGS_FILE = join(AGENT_DIR, "settings.json");
 
-function loadDefaultModel(): DefaultModelRef | undefined {
+function readJsonObject(filePath: string): Record<string, unknown> | undefined {
 	try {
-		const raw = readFileSync(SETTINGS_FILE, "utf8");
-		const parsed = JSON.parse(raw) as { defaultProvider?: unknown; defaultModel?: unknown } | null;
-		if (typeof parsed?.defaultProvider === "string" && parsed.defaultProvider && typeof parsed?.defaultModel === "string" && parsed.defaultModel) {
-			return { provider: parsed.defaultProvider, id: parsed.defaultModel };
-		}
-		return undefined;
+		const parsed: unknown = JSON.parse(readFileSync(filePath, "utf8"));
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: undefined;
 	} catch {
 		return undefined;
 	}
 }
 
+function readShowStatus(cwd: string): boolean {
+	const project = (readJsonObject(join(cwd, ".pi", "settings.json"))?.modelCosts as { showStatus?: unknown } | undefined)?.showStatus;
+	if (typeof project === "boolean") return project;
+	const global = (readJsonObject(SETTINGS_FILE)?.modelCosts as { showStatus?: unknown } | undefined)?.showStatus;
+	if (typeof global === "boolean") return global;
+	return true;
+}
+
+function loadDefaultModel(): DefaultModelRef | undefined {
+	const parsed = readJsonObject(SETTINGS_FILE);
+	if (typeof parsed?.defaultProvider === "string" && parsed.defaultProvider && typeof parsed?.defaultModel === "string" && parsed.defaultModel) {
+		return { provider: parsed.defaultProvider, id: parsed.defaultModel };
+	}
+	return undefined;
+}
+
 function saveDefaultModel(provider: string, id: string): boolean {
 	try {
 		mkdirSync(dirname(SETTINGS_FILE), { recursive: true });
-		let current: Record<string, unknown> = {};
-		try {
-			const parsed: unknown = JSON.parse(readFileSync(SETTINGS_FILE, "utf8"));
-			if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-				current = parsed as Record<string, unknown>;
-			}
-		} catch {
-			// missing or invalid settings file: start with fresh object
-		}
+		const current = readJsonObject(SETTINGS_FILE) ?? {};
 		current.defaultProvider = provider;
 		current.defaultModel = id;
 		writeFileSync(SETTINGS_FILE, `${JSON.stringify(current, null, 2)}\n`, "utf8");
@@ -447,15 +452,13 @@ export default function (pi: ExtensionAPI) {
 		return `${model.id} · $${money(model.cost.input)}/$${money(model.cost.output)} per 1M`;
 	};
 
-	if (SHOW_STATUS) {
-		pi.on("session_start", async (_event, ctx) => {
-			ctx.ui.setStatus("model-costs", statusText(ctx.model));
-		});
+	pi.on("session_start", async (_event, ctx) => {
+		ctx.ui.setStatus("model-costs", readShowStatus(ctx.cwd) ? statusText(ctx.model) : undefined);
+	});
 
-		pi.on("model_select", async (event, ctx) => {
-			ctx.ui.setStatus("model-costs", statusText(event.model));
-		});
-	}
+	pi.on("model_select", async (event, ctx) => {
+		ctx.ui.setStatus("model-costs", readShowStatus(ctx.cwd) ? statusText(event.model) : undefined);
+	});
 
 	pi.registerCommand("model-cost", {
 		description: "Select a model with per-1M-token pricing, context window and cache rates",
