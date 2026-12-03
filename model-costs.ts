@@ -18,8 +18,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Api, Model, ModelCostTier, ThinkingLevel } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { Api, Model, ModelCostTier } from "@earendil-works/pi-ai";
+import type { ExtensionAPI, ScopedModel, Theme } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder } from "@earendil-works/pi-coding-agent";
 import { Container, type Focusable, fuzzyFilter, Input, matchesKey, Spacer, Text } from "@earendil-works/pi-tui";
 
@@ -66,6 +66,8 @@ function sameModel(a: Model<Api> | undefined, b: Model<Api>): boolean {
 // ---------------------------------------------------------------------------
 // Picker component
 // ---------------------------------------------------------------------------
+
+type ThinkingLevel = NonNullable<ScopedModel["thinkingLevel"]>;
 
 interface ModelItem {
 	model: Model<Api>;
@@ -144,7 +146,7 @@ class ModelCostPicker extends Container implements Focusable {
 		private tui: import("@earendil-works/pi-tui").TUI,
 		private theme: Theme,
 		private currentModel: Model<Api> | undefined,
-		scopedModels: readonly { model: Model<Api>; thinkingLevel?: ThinkingLevel }[],
+		scopedModels: readonly ScopedModel[],
 		availableModels: readonly Model<Api>[],
 		initialQuery: string | undefined,
 		private done: (value: Picked | null) => void,
